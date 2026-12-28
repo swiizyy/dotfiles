@@ -10,6 +10,12 @@ help:
 		'make zsh      Link one component (also: starship ssh warp git hushlogin)' \
 		'make deps     Install zsh and starship using your package manager' \
 		'make update   Update packages using your package manager' \
+		'make bootstrap  Install dependencies and link configs' \
+		'make yubikey  Install macOS SSH and YubiKey tools' \
+		'make backup   Copy current configuration files' \
+		'make uninstall  Unlink this checkout' \
+		'make doctor   Check links and tools' \
+		'make lint     Run ShellCheck' \
 		'make check    Run syntax checks and isolated regression tests'
 
 install:
@@ -34,3 +40,28 @@ check:
 
 test:
 	$(PYTHON) -m unittest discover -s tests -v
+
+.PHONY: backup doctor uninstall lint bootstrap
+backup doctor uninstall:
+	@bash scripts/install.sh --$@
+
+lint:
+	shellcheck -s bash scripts/install.sh .zsh/package-manager.zsh
+
+bootstrap:
+	@bash scripts/install.sh --dry-run all
+	@if [ "$$(uname -s)" = Darwin ]; then \
+		command -v brew >/dev/null || { echo "Install Homebrew first"; exit 1; }; \
+		brew bundle --file=Brewfile --no-upgrade && $(MAKE) ykman; \
+	else $(MAKE) deps; fi
+	$(MAKE) install
+	$(MAKE) doctor
+
+.PHONY: yubikey ykman
+yubikey:
+	brew install openssh pipx fzf
+	$(MAKE) ykman
+	$(MAKE) zsh
+
+ykman:
+	@PATH="$$HOME/.local/bin:$$PATH"; command -v ykman >/dev/null || pipx install yubikey-manager

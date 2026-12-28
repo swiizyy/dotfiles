@@ -1,9 +1,5 @@
 [core]
 	excludesfile = ~/.gitignore_global
-[user]
-	name = Williams Bussat
-	email = williams@wbussat.fr
-	signingkey = ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILR+o3irEPxDBMFE2kKbGDC+RDsG6j9wk3+oW+UvKZ1J
 [commit]
 	template = ~/.stCommitMsg
 	# gpgsign = true
@@ -14,5 +10,5 @@
 	required = true
 [gpg]
 	format = ssh
-[gpg "ssh"]
-      # program = /Applications/1Password.app/Contents/MacOS/op-ssh-sign
+[include]
+	path = ~/.gitconfig.local

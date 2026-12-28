@@ -1,12 +1,6 @@
-# Williams's "Dotfiles"
+# Dotfiles
 
-**Hey, there!**
-
-**I’m Williams, and I'm passionate about IT and coding and Homelab nerds.**
-
-This Repository **Dotfiles** contain my personal config files. Here you'll find configs, customizations, themes, and whatever I need to personalize my mac OS experience.
-
-> :warning: Be aware, products can change over time. I do my best to keep up with the latest changes and releases, but please understand that this won’t always be the case.
+Personal Zsh, Starship, Git, SSH and Warp configuration for macOS, with Linux shell support.
 
 ## Installation
 
@@ -22,6 +16,31 @@ The installer links individual files, creates missing directories, and leaves un
 To install only one component, use `make zsh`, `make starship`, `make ssh`, `make warp`, `make git`, or `make hushlogin`. Review personal settings, especially Git identity and SSH configuration, before installing.
 
 Linking files does **not** install or update software. To explicitly install Zsh and Starship with your detected package manager, run `make deps`. Flatpak alone cannot supply these shell tools; install them using your operating system's native package manager instead.
+
+### Setting up a new machine
+
+Run `make bootstrap` from the checkout to preview conflicts, install dependencies, link files and run diagnostics. On macOS, install Homebrew first and review the Brewfile. It includes Warp, VS Code, Secretive, Hack Nerd Font, Homebrew OpenSSH and pipx. Bootstrap also installs YubiKey Manager via pipx. On Linux this runs `make deps`, so optional tools must be installed separately. Package availability varies by distribution. Use `make install` alone to skip software installation.
+
+### Personal settings
+
+Keep these files outside the checkout. Copy the examples only when needed and edit their values before using Git or SSH.
+
+```sh
+cp -n .gitconfig.local.example ~/.gitconfig.local
+cp -n .ssh/config.local.example ~/.ssh/config.local
+cp -n .zshrc.local.example ~/.zshrc.local
+```
+
+If migrating from an older checkout, save your Git identity, signing key setting and SSH rules before pulling. Git LFS is required for repositories using LFS filters.
+
+### Maintenance
+
+- `make doctor` checks links and required tools. Optional tools, Git identity, duplicate PATH entries and agent availability are advisory. The agent check uses SSH_AUTH_SOCK, which can differ from a host's IdentityAgent.
+- `make backup` copies managed regular files and local overrides into a private directory under HOME, following file symlinks. It also copies regular ~/.ssh/config.d/*.conf files, skipping symlinked fragments. SSH identities are outside the backup list. To restore, unlink managed files first and copy the desired files back.
+- `make uninstall` removes direct absolute symlinks to this checkout, including the legacy ~/.zsh directory link. Local settings and unrelated files remain.
+- `make lint` runs ShellCheck. GitHub Actions runs lint and tests on macOS and Ubuntu.
+
+Interactive shells share up to 50,000 history entries. A leading space excludes a command from saved history. Zsh initializes completion, zoxide and recent fzf versions with --zsh support, plus autosuggestions and syntax highlighting when available.
 
 Optional tools:
 - [Starship](https://starship.rs/) provides the configured prompt.
@@ -92,3 +111,22 @@ To display icons in terminal or applications Fonts, I'm using [Nerd-Fonts](https
 ## Contribution
 
 If you’d like to contribute to this project, reach out to me on social media or [Discord](https://discord.com/channels/@me/1084262885955469342), or create a pull request for the necessary changes.
+## SSH and YubiKey
+
+Use one literal alias first on each Host line in ~/.ssh/config.local or ~/.ssh/config.d/*.conf. The selector ignores wildcard entries. Run `ss-list` to list aliases, `ss` to select and connect, or `ss lab` to connect directly. With fzf installed, Ctrl-G inserts the selected SSH command for review. On Linux, use `command ss` for the system socket utility.
+
+On macOS, run `make yubikey` with Homebrew on PATH, then open a new shell. Homebrew OpenSSH needs to precede /usr/bin on PATH. This target installs the tools and links Zsh files. It does not enroll credentials.
+
+1. Run `yk-info` to check the authenticator. Keep the PIN private.
+2. Run `yk-setup` once for a new resident Ed25519-SK credential with application `ssh:homelab` and user verification. Decline any unexpected replacement prompt. The local key handle and public key use ~/.ssh/id_ed25519_sk and its .pub file.
+3. On another Mac use `yk-import` instead. OpenSSH downloads resident SSH handles to a temporary private directory. Only the matching homelab handle and public key are retained. Both commands refuse existing destination files.
+4. Keep a working session and recovery key. Python 3 is required for import and deployment. Run `yk-deploy lab` to add the public key to a chosen account through ssh-copy-id. Verify the server fingerprint before accepting a new host.
+5. Run `yk-test lab` to test only that file with the agent and connection sharing disabled. A successful test exits silently. Ordinary SSH can still use existing identities.
+
+Keep the local handle, PIN and recovery credentials outside this repository. A second authenticator requires independent enrollment and deployment.
+
+### Touch ID first on macOS
+
+Create a Secretive key with authentication required for each use. Authorize its public key on the intended accounts and save the public key locally as ~/.ssh/homelab-touch.pub. The Secure Enclave key stays on this Mac. A replacement Mac needs its own enrollment.
+
+Adapt the optional Match block in .ssh/config.local.example to your aliases. It requires OpenSSH with the -P tag option. Normal SSH tries Secretive first, then the YubiKey. macOS can offer other local authentication methods in the Secretive prompt. Use `yk-test lab` to test the YubiKey independently. To open a session using only the YubiKey, run `yk-ssh lab`. This disables agent access, connection sharing and password fallback.

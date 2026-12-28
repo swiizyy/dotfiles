@@ -8,9 +8,17 @@ dry_run=false
 files=()
 
 usage() {
-    printf 'Usage: bash scripts/install.sh [--dry-run] [all|zsh|starship|ssh|warp|git|hushlogin ...]\n'
+    printf 'Usage: bash scripts/install.sh [--dry-run|--backup|--doctor|--uninstall] [all|zsh|starship|ssh|warp|git|hushlogin ...]\n'
 }
 
+mode=install
+case "${1:-}" in
+    --backup|--doctor|--uninstall) mode=${1#--}; shift ;;
+esac
+if [[ "$mode" != install && $# -gt 0 ]]; then
+    usage >&2
+    exit 2
+fi
 if [[ "${1:-}" == "--dry-run" ]]; then
     dry_run=true
     shift
@@ -58,6 +66,80 @@ for component in "$@"; do
     add_component "$component"
 done
 
+case "$mode" in
+    backup)
+        umask 077
+        backup=$(mktemp -d "$target_home/dotfiles-backup.XXXXXXXX")
+        echo "Backup: $backup"
+        for fragment in "$target_home"/.ssh/config.d/*.conf; do
+            if [[ -f "$fragment" && ! -L "$fragment" ]]; then
+                files+=("${fragment#"$target_home"/}")
+            fi
+        done
+        for file in "${files[@]}" .gitconfig.local .ssh/config.local .zshrc.local; do
+            destination="$target_home/$file"
+            if [[ -f "$destination" ]]; then
+                mkdir -p "$(dirname "$backup/$file")"
+                cp -L "$destination" "$backup/$file"
+            elif [[ -e "$destination" || -L "$destination" ]]; then
+                echo "Skipped non-file: $destination" >&2
+            fi
+        done
+        exit 0 ;;
+    uninstall)
+        for file in "${files[@]}" .zsh/starship.zsh .zsh; do
+            destination="$target_home/$file"
+            if [[ -L "$destination" && "$(readlink "$destination")" == "$repo_dir/$file" ]]; then
+                echo "Unlink: $destination"
+                unlink "$destination"
+            fi
+        done
+        exit 0 ;;
+    doctor)
+        errors=0
+        for file in "${files[@]}"; do
+            if [[ ! -f "$repo_dir/$file" || ! "$target_home/$file" -ef "$repo_dir/$file" ]]; then
+                echo "Missing or conflicting: $file"
+                errors=1
+            fi
+        done
+        for tool in zsh git; do
+            command -v "$tool" >/dev/null || { echo "Missing: $tool"; errors=1; }
+        done
+        for tool in starship git-lfs direnv eza fzf zoxide shellcheck; do
+            command -v "$tool" >/dev/null || echo "Optional tool missing: $tool"
+        done
+        for key in user.name user.email; do
+            git config --global --includes --get "$key" >/dev/null || echo "Unset: $key"
+        done
+        if [[ -f "$target_home/.ssh/id_ed25519_sk" ]]; then
+            for tool in python3 ykman ssh-copy-id ssh-keygen; do
+                command -v "$tool" >/dev/null || echo "YubiKey tool missing: $tool"
+            done
+            if ! ssh -Q key 2>/dev/null | grep -Fxq 'sk-ssh-ed25519@openssh.com'; then
+                echo "SSH client does not advertise Ed25519-SK"
+            fi
+            if [[ $OSTYPE == darwin* && $(command -v ssh) == /usr/bin/ssh ]]; then
+                echo "Check FIDO support: Apple SSH precedes Homebrew SSH"
+            fi
+        fi
+        if [[ -f "$target_home/.ssh/homelab-touch.pub" ]]; then
+            socket="$target_home/Library/Containers/com.maxgoedjen.Secretive.SecretAgent/Data/socket.ssh"
+            if ! SSH_AUTH_SOCK="$socket" ssh-add -L 2>/dev/null |
+                awk 'NR==FNR {key=$2; next} key && $2==key {found=1} END {exit !found}' "$target_home/.ssh/homelab-touch.pub" -; then
+                echo "Secretive agent unavailable or Homelab key missing"
+            fi
+        fi
+        if ! ssh-add -l >/dev/null 2>&1; then
+            echo "No identities available via SSH_AUTH_SOCK"
+        fi
+        if printf '%s\n' "$PATH" | tr ':' '\n' | sort | uniq -d | grep -q .; then
+            echo "Duplicate PATH entries"
+        fi
+        if [[ $errors == 0 ]]; then echo "All files and required tools present"; fi
+        exit "$errors" ;;
+esac
+
 # Preflight the complete request before creating directories or links.
 conflicts=0
 for file in "${files[@]}"; do
@@ -101,7 +183,7 @@ for file in "${files[@]}"; do
     if [[ "$dry_run" == false ]]; then
         parent="$(dirname -- "$destination")"
         if [[ ! -d "$parent" && "$file" == .ssh/* ]]; then
-            mkdir -p -m 700 -- "$parent"
+            (umask 077; mkdir -p -- "$parent")
         else
             mkdir -p -- "$parent"
         fi

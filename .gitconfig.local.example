@@ -1,0 +1,4 @@
+[user]
+    name = Example User
+    email = user@example.org
+    # signingkey = ssh-ed25519 ...

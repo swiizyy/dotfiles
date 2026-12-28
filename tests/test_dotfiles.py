@@ -70,6 +70,55 @@ class InstallerTests(IsolatedTest):
             [BASH, script or ROOT / "scripts/install.sh", *args]
         )
 
+    def test_backup_includes_ssh_fragments_without_keys(self):
+        folder = self.home / ".ssh/config.d"
+        folder.mkdir(parents=True)
+        (folder / "my lab.conf").write_text("Host lab")
+        key = folder.parent / "id_ed25519_sk"
+        key.write_text("handle")
+        (folder / "linked.conf").symlink_to(key)
+        result = self.install("--backup")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        backup, = self.home.glob("dotfiles-backup.*")
+        saved = backup / ".ssh/config.d/my lab.conf"
+        self.assertEqual(saved.read_text(), "Host lab")
+        self.assertFalse((backup / ".ssh/id_ed25519_sk").exists())
+        self.assertFalse((saved.parent / "linked.conf").exists())
+
+    def test_backup_copies_values_and_local_settings(self):
+        self.assertEqual(self.install().returncode, 0)
+        (self.home / ".gitconfig.local").write_text("private")
+        result = self.install("--backup")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        backup, = self.home.glob("dotfiles-backup.*")
+        self.assertEqual(backup.stat().st_mode & 0o077, 0)
+        self.assertFalse((backup / ".zshrc").is_symlink())
+        self.assertEqual((backup / ".zshrc").read_bytes(), (ROOT / ".zshrc").read_bytes())
+        self.assertEqual((backup / ".gitconfig.local").read_text(), "private")
+
+    def test_uninstall_preserves_unmanaged_files_and_links(self):
+        (self.home / ".zsh").symlink_to(ROOT / ".zsh")
+        self.assertEqual(self.install().returncode, 0)
+        rc = self.home / ".zshrc"
+        rc.unlink()
+        rc.write_text("keep")
+        git = self.home / ".gitconfig"
+        git.unlink()
+        git.symlink_to(rc)
+        for _ in range(2):
+            self.assertEqual(self.install("--uninstall").returncode, 0)
+        self.assertTrue(git.is_symlink())
+        self.assertEqual(rc.read_text(), "keep")
+        self.assertFalse((self.home / ".ssh/config").is_symlink())
+        self.assertFalse((self.home / ".zsh").is_symlink())
+        self.assertTrue((ROOT / ".zsh/aliases.zsh").is_file())
+
+    def test_doctor_detects_missing_links(self):
+        self.assertNotEqual(self.install("--doctor").returncode, 0)
+        self.assertEqual(self.install().returncode, 0)
+        result = self.install("--doctor")
+        self.assertEqual(result.returncode, 0, result.stdout)
+
     def test_preview_does_not_write(self):
         result = self.install("--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -257,6 +306,17 @@ class PackageTests(IsolatedTest):
 class StartupTests(IsolatedTest):
     def zsh(self, body, *args):
         return self.run_command([ZSH, "-f", "-c", body, "test", *args])
+
+    def test_interactive_history_and_local_overrides(self):
+        (self.home / ".zsh").symlink_to(ROOT / ".zsh")
+        (self.home / ".zshrc.local").write_text("export EDITOR=custom")
+        self.env["PATH"] = "/usr/bin:/bin"
+        result = self.run_command([
+            ZSH, "-fic", 'source "$1"; [[ $EDITOR == custom && -o sharehistory '
+            '&& $HISTSIZE == 50000 ]] && (( $+functions[compdef] ))',
+            "test", ROOT / ".zshrc",
+        ])
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_startup_without_optional_tools_is_quiet(self):
         (self.home / ".zsh").symlink_to(ROOT / ".zsh", target_is_directory=True)

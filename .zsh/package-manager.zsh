@@ -1,7 +1,7 @@
 #!/bin/bash
 # Package Manager Unification
 # ---
-# Dynamic aliases to detect and use the correct package manager according to the distribution
+# Shared commands to detect and use the correct package manager according to the distribution
 # This provides unified commands that work across different Linux distributions and macOS
 
 # Function to detect the package manager
@@ -32,284 +32,197 @@ detect_package_manager() {
 
 # Function to run/launch applications
 pkg_run_app() {
-    local app_name="$1"
-    shift
-    local app_args="$@"
-    
-    if [[ -z "$app_name" ]]; then
-        echo "Usage: pkg-run <application-name>"
-        return 1
+    if [[ $# -eq 0 || -z "$1" ]]; then
+        printf 'Usage: pkg-run <application-name> [arguments...]\n' >&2
+        return 2
     fi
-    
-    # Check if it's a Flatpak application first
+    local app_name="$1" app_id app_ids dir
+    shift
+
+    # Match exact application IDs, not display names or partial matches.
     if command -v flatpak >/dev/null 2>&1; then
-        if flatpak list --app 2>/dev/null | grep -q "$app_name"; then
-            echo "Launching Flatpak app: $app_name"
-            flatpak run "$app_name" $app_args
-            return 0
+        if app_ids=$(flatpak list --app --columns=application 2>/dev/null); then
+            while IFS= read -r app_id; do
+                if [[ "$app_id" == "$app_name" ]]; then
+                    flatpak run "$app_name" "$@"
+                    return $?
+                fi
+            done <<< "$app_ids"
         fi
     fi
-    
-    # Check if it's available in PATH
+
     if command -v "$app_name" >/dev/null 2>&1; then
-        echo "Launching system app: $app_name"
-        "$app_name" $app_args
-        return 0
+        "$app_name" "$@"
+        return $?
     fi
-    
-    # Try to find it in common application directories
-    local app_dirs=("/usr/bin" "/usr/local/bin" "/opt/*/bin" "$HOME/.local/bin")
-    for dir in "${app_dirs[@]}"; do
-        if [[ -x "$dir/$app_name" ]]; then
-            echo "Launching app from $dir: $app_name"
-            "$dir/$app_name" $app_args
-            return 0
+
+    # Known fallback locations; avoid a quoted, non-expanding wildcard.
+    for dir in /usr/bin /usr/local/bin /opt/homebrew/bin /opt/local/bin "$HOME/.local/bin"; do
+        if [[ -f "$dir/$app_name" && -x "$dir/$app_name" ]]; then
+            "$dir/$app_name" "$@"
+            return $?
         fi
     done
-    
-    echo "Application '$app_name' not found. Try:"
-    echo "  - Check available Flatpak apps: flatpak list --app"
-    echo "  - Check installed packages: pkg-list"
-    echo "  - Search for the app: pkg-search $app_name"
-    return 1
+
+    printf "Application '%s' not found. Use its exact Flatpak ID or a command in PATH.\n" "$app_name" >&2
+    return 127
 }
 
 # Function to execute package manager commands
 pkg_exec() {
+    if [[ $# -eq 0 ]]; then
+        printf 'Usage: pkg_exec <install|update|search|remove|list|info|run> [arguments...]\n' >&2
+        return 2
+    fi
     local action="$1"
     shift
-    local packages="$*"
-    
+
+    case "$action" in
+        run) pkg_run_app "$@"; return $? ;;
+        install|search|remove|info)
+            if [[ $# -eq 0 ]]; then
+                printf '%s requires at least one argument.\n' "$action" >&2
+                return 2
+            fi
+            ;;
+        update|list)
+            if [[ $# -ne 0 ]]; then
+                printf '%s does not accept arguments.\n' "$action" >&2
+                return 2
+            fi
+            ;;
+        *)
+            printf 'Unknown action: %s\n' "$action" >&2
+            return 2
+            ;;
+    esac
+
     local pkg_manager
     pkg_manager=$(detect_package_manager)
     
     case $pkg_manager in
         "xbps")
             case $action in
-                "install") sudo xbps-install $packages ;;
+                "install") sudo xbps-install "$@" ;;
                 "update") sudo xbps-install -Su ;;
-                "search") xbps-query -Rs $packages ;;
-                "remove") sudo xbps-remove $packages ;;
+                "search") xbps-query -Rs "$@" ;;
+                "remove") sudo xbps-remove "$@" ;;
                 "list") xbps-query -l ;;
-                "info") xbps-query -R $packages ;;
-                "run") pkg_run_app $packages ;;
+                "info") xbps-query -R "$@" ;;
                 *) echo "Unknown action: $action" ;;
             esac
             ;;
         "pacman")
             case $action in
-                "install") sudo pacman -S $packages ;;
+                "install") sudo pacman -S "$@" ;;
                 "update") sudo pacman -Syu ;;
-                "search") pacman -Ss $packages ;;
-                "remove") sudo pacman -R $packages ;;
+                "search") pacman -Ss "$@" ;;
+                "remove") sudo pacman -R "$@" ;;
                 "list") pacman -Q ;;
-                "info") pacman -Si $packages ;;
-                "run") pkg_run_app $packages ;;
+                "info") pacman -Si "$@" ;;
                 *) echo "Unknown action: $action" ;;
             esac
             ;;
         "apt")
             case $action in
-                "install") sudo apt install $packages ;;
+                "install") sudo apt install "$@" ;;
                 "update") sudo apt update && sudo apt upgrade ;;
-                "search") apt search $packages ;;
-                "remove") sudo apt remove $packages ;;
+                "search") apt search "$@" ;;
+                "remove") sudo apt remove "$@" ;;
                 "list") apt list --installed ;;
-                "info") apt show $packages ;;
-                "run") pkg_run_app $packages ;;
+                "info") apt show "$@" ;;
                 *) echo "Unknown action: $action" ;;
             esac
             ;;
         "dnf")
             case $action in
-                "install") sudo dnf install $packages ;;
+                "install") sudo dnf install "$@" ;;
                 "update") sudo dnf update ;;
-                "search") dnf search $packages ;;
-                "remove") sudo dnf remove $packages ;;
+                "search") dnf search "$@" ;;
+                "remove") sudo dnf remove "$@" ;;
                 "list") dnf list installed ;;
-                "info") dnf info $packages ;;
-                "run") pkg_run_app $packages ;;
+                "info") dnf info "$@" ;;
                 *) echo "Unknown action: $action" ;;
             esac
             ;;
         "yum")
             case $action in
-                "install") sudo yum install $packages ;;
+                "install") sudo yum install "$@" ;;
                 "update") sudo yum update ;;
-                "search") yum search $packages ;;
-                "remove") sudo yum remove $packages ;;
+                "search") yum search "$@" ;;
+                "remove") sudo yum remove "$@" ;;
                 "list") yum list installed ;;
-                "info") yum info $packages ;;
-                "run") pkg_run_app $packages ;;
+                "info") yum info "$@" ;;
                 *) echo "Unknown action: $action" ;;
             esac
             ;;
         "zypper")
             case $action in
-                "install") sudo zypper install $packages ;;
+                "install") sudo zypper install "$@" ;;
                 "update") sudo zypper update ;;
-                "search") zypper search $packages ;;
-                "remove") sudo zypper remove $packages ;;
+                "search") zypper search "$@" ;;
+                "remove") sudo zypper remove "$@" ;;
                 "list") zypper search --installed-only ;;
-                "info") zypper info $packages ;;
-                "run") pkg_run_app $packages ;;
+                "info") zypper info "$@" ;;
                 *) echo "Unknown action: $action" ;;
             esac
             ;;
         "brew")
             case $action in
-                "install") brew install $packages ;;
+                "install") brew install "$@" ;;
                 "update") brew update && brew upgrade ;;
-                "search") brew search $packages ;;
-                "remove") brew uninstall $packages ;;
+                "search") brew search "$@" ;;
+                "remove") brew uninstall "$@" ;;
                 "list") brew list ;;
-                "info") brew info $packages ;;
-                "run") pkg_run_app $packages ;;
+                "info") brew info "$@" ;;
                 *) echo "Unknown action: $action" ;;
             esac
             ;;
         "port")
             case $action in
-                "install") sudo port install $packages ;;
+                "install") sudo port install "$@" ;;
                 "update") sudo port selfupdate && sudo port upgrade outdated ;;
-                "search") port search $packages ;;
-                "remove") sudo port uninstall $packages ;;
+                "search") port search "$@" ;;
+                "remove") sudo port uninstall "$@" ;;
                 "list") port installed ;;
-                "info") port info $packages ;;
-                "run") pkg_run_app $packages ;;
+                "info") port info "$@" ;;
                 *) echo "Unknown action: $action" ;;
             esac
             ;;
         "flatpak")
             case $action in
-                "install") flatpak install $packages ;;
+                "install") flatpak install "$@" ;;
                 "update") flatpak update ;;
-                "search") flatpak search $packages ;;
-                "remove") flatpak uninstall $packages ;;
+                "search") flatpak search "$@" ;;
+                "remove") flatpak uninstall "$@" ;;
                 "list") flatpak list ;;
-                "info") flatpak info $packages ;;
-                "run") pkg_run_app $packages ;;
+                "info") flatpak info "$@" ;;
                 *) echo "Unknown action: $action" ;;
             esac
             ;;
         *)
-            echo "No supported package manager found. Please install packages manually."
-            exit 1
+            printf 'No supported package manager found. Please install packages manually.\n' >&2
+            return 1
             ;;
     esac
 }
 
-# Detect the current package manager
+# Share one dispatcher between interactive aliases and direct script calls.
 PKG_MANAGER=$(detect_package_manager)
-
-# Define unified aliases based on the detected package manager
-case $PKG_MANAGER in
-    "xbps")
-        # Void Linux - xbps
-        alias pkg-install="sudo xbps-install"
-        alias pkg-update="sudo xbps-install -Su"
-        alias pkg-search="xbps-query -Rs"
-        alias pkg-remove="sudo xbps-remove"
-        alias pkg-list="xbps-query -l"
-        alias pkg-info="xbps-query -R"
-        alias pkg-run="pkg_run_app"
-        ;;
-    "pacman")
-        # Arch Linux - pacman
-        alias pkg-install="sudo pacman -S"
-        alias pkg-update="sudo pacman -Syu"
-        alias pkg-search="pacman -Ss"
-        alias pkg-remove="sudo pacman -R"
-        alias pkg-list="pacman -Q"
-        alias pkg-info="pacman -Si"
-        alias pkg-run="pkg_run_app"
-        ;;
-    "apt")
-        # Debian/Ubuntu - apt
-        alias pkg-install="sudo apt install"
-        alias pkg-update="sudo apt update && sudo apt upgrade"
-        alias pkg-search="apt search"
-        alias pkg-remove="sudo apt remove"
-        alias pkg-list="apt list --installed"
-        alias pkg-info="apt show"
-        alias pkg-run="pkg_run_app"
-        ;;
-    "dnf")
-        # Fedora - dnf
-        alias pkg-install="sudo dnf install"
-        alias pkg-update="sudo dnf update"
-        alias pkg-search="dnf search"
-        alias pkg-remove="sudo dnf remove"
-        alias pkg-list="dnf list installed"
-        alias pkg-info="dnf info"
-        alias pkg-run="pkg_run_app"
-        ;;
-    "yum")
-        # RHEL/CentOS - yum
-        alias pkg-install="sudo yum install"
-        alias pkg-update="sudo yum update"
-        alias pkg-search="yum search"
-        alias pkg-remove="sudo yum remove"
-        alias pkg-list="yum list installed"
-        alias pkg-info="yum info"
-        alias pkg-run="pkg_run_app"
-        ;;
-    "zypper")
-        # openSUSE - zypper
-        alias pkg-install="sudo zypper install"
-        alias pkg-update="sudo zypper update"
-        alias pkg-search="zypper search"
-        alias pkg-remove="sudo zypper remove"
-        alias pkg-list="zypper search --installed-only"
-        alias pkg-info="zypper info"
-        alias pkg-run="pkg_run_app"
-        ;;
-    "brew")
-        # macOS - Homebrew
-        alias pkg-install="brew install"
-        alias pkg-update="brew update && brew upgrade"
-        alias pkg-search="brew search"
-        alias pkg-remove="brew uninstall"
-        alias pkg-list="brew list"
-        alias pkg-info="brew info"
-        alias pkg-run="pkg_run_app"
-        ;;
-    "port")
-        # macOS - MacPorts
-        alias pkg-install="sudo port install"
-        alias pkg-update="sudo port selfupdate && sudo port upgrade outdated"
-        alias pkg-search="port search"
-        alias pkg-remove="sudo port uninstall"
-        alias pkg-list="port installed"
-        alias pkg-info="port info"
-        alias pkg-run="pkg_run_app"
-        ;;
-    "flatpak")
-        # Universal - Flatpak
-        alias pkg-install="flatpak install"
-        alias pkg-update="flatpak update"
-        alias pkg-search="flatpak search"
-        alias pkg-remove="flatpak uninstall"
-        alias pkg-list="flatpak list"
-        alias pkg-info="flatpak info"
-        alias pkg-run="pkg_run_app"
-        ;;
-    *)
-        # Unknown package manager - provide informative aliases
-        alias pkg-install="echo 'No supported package manager found. Please install packages manually.'"
-        alias pkg-update="echo 'No supported package manager found. Please update packages manually.'"
-        alias pkg-search="echo 'No supported package manager found. Please search packages manually.'"
-        alias pkg-remove="echo 'No supported package manager found. Please remove packages manually.'"
-        alias pkg-list="echo 'No supported package manager found. Please list packages manually.'"
-        alias pkg-info="echo 'No supported package manager found. Please get package info manually.'"
-        alias pkg-run="echo 'No supported package manager found. Please run applications manually.'"
-        ;;
-esac
-
-# Export the detected package manager for use in other scripts
 export PKG_MANAGER
+alias pkg-install='pkg_exec install'
+alias pkg-update='pkg_exec update'
+alias pkg-search='pkg_exec search'
+alias pkg-remove='pkg_exec remove'
+alias pkg-list='pkg_exec list'
+alias pkg-info='pkg_exec info'
+alias pkg-run='pkg_run_app'
 
-# If called directly (not sourced), execute the command
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+# Support both Bash script execution and sourcing from Zsh.
+if [ -n "${ZSH_VERSION:-}" ]; then
+    if [[ "$ZSH_EVAL_CONTEXT" == toplevel ]]; then
+        pkg_exec "$@"
+    fi
+elif [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
     pkg_exec "$@"
 fi

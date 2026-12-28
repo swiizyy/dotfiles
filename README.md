@@ -8,6 +8,29 @@ This Repository **Dotfiles** contain my personal config files. Here you'll find 
 
 > :warning: Be aware, products can change over time. I do my best to keep up with the latest changes and releases, but please understand that this won’t always be the case.
 
+## Installation
+
+Run these commands from the repository root. Bash and Make are required for installation; Zsh is required to use the shell configuration.
+
+```sh
+make dry-run  # Preview links without changing files
+make install  # Link all configuration files
+```
+
+The installer links individual files, creates missing directories, and leaves unrelated settings alone. Re-running it skips files already linked to this checkout. If an existing file, directory, or conflicting symlink blocks installation, the entire request stops before any changes are made. Review and move or back up the reported conflicts yourself, then retry; nothing is overwritten automatically. Keep this checkout in place because the links point to it.
+
+To install only one component, use `make zsh`, `make starship`, `make ssh`, `make warp`, `make git`, or `make hushlogin`. Review personal settings, especially Git identity and SSH configuration, before installing.
+
+Linking files does **not** install or update software. To explicitly install Zsh and Starship with your detected package manager, run `make deps`. Flatpak alone cannot supply these shell tools; install them using your operating system's native package manager instead.
+
+Optional tools:
+- [Starship](https://starship.rs/) provides the configured prompt.
+- [direnv](https://direnv.net/) enables per-directory environments.
+- [eza](https://github.com/eza-community/eza) enhances `ls` and `ll`; otherwise the system `ls` remains available.
+- [NVM](https://github.com/nvm-sh/nvm) loads on the first `nvm`, `node`, `npm`, or `npx` invocation, honoring a custom `NVM_DIR`.
+
+Missing optional tools do not produce shell startup errors. Existing `EDITOR` and `NVM_DIR` values are preserved, and repeated startup does not duplicate PATH entries.
+
 ## Cross-Platform Package Manager Support
 
 This dotfiles repository now includes unified package manager commands that work across different operating systems and distributions. The system automatically detects your package manager and provides consistent commands:
@@ -32,13 +55,15 @@ This dotfiles repository now includes unified package manager commands that work
 - `pkg-info <package>` - Show package information
 - `pkg-run <application>` - Launch applications (works with Flatpak apps and system binaries)
 
-The installation scripts in the Makefile automatically use the appropriate package manager for your system.
+`make deps` and `make update` automatically use the detected package manager. `make update` upgrades system packages; it does not pull changes to this repository.
+
+Arguments containing spaces must be quoted. Commands preserve argument boundaries and return the underlying command's exit status. Package operations fail with a clear message if no supported manager is available, but `pkg-run` can still launch commands.
 
 ### Application Launching
 
 The `pkg-run` command provides a unified way to launch applications regardless of how they were installed:
 
-- **Flatpak Apps**: Automatically detects and launches Flatpak applications using `flatpak run`
+- **Flatpak Apps**: Matches exact installed application IDs and launches them using `flatpak run`
 - **System Binaries**: Launches applications installed via package managers or available in PATH
 - **Smart Detection**: Prioritizes Flatpak apps first, then falls back to system binaries
 
@@ -50,9 +75,15 @@ pkg-run org.mozilla.firefox
 # Launch a system application
 pkg-run firefox
 
-# Launch any application by name
+# Launch a command available in PATH
 pkg-run code
 ```
+
+## Validation
+
+Run `make check` for Bash/Zsh syntax checks and the regression suite. Tests require Python 3, Bash, and Zsh; they use temporary home directories and mocked package managers, without installing software or changing your active configuration.
+
+Use `make test` to run only the tests, or `make` to display available targets.
 
 ## Terminal and Application Icons with Nerd-Fonts
 

@@ -1,11 +1,11 @@
 [core]
-	excludesfile = /Users/swiizyy/.gitignore_global
+	excludesfile = ~/.gitignore_global
 [user]
 	name = Williams Bussat
 	email = williams@wbussat.fr
 	signingkey = ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILR+o3irEPxDBMFE2kKbGDC+RDsG6j9wk3+oW+UvKZ1J
 [commit]
-	template = /Users/swiizyy/.stCommitMsg
+	template = ~/.stCommitMsg
 	# gpgsign = true
 [filter "lfs"]
 	clean = git-lfs clean -- %f

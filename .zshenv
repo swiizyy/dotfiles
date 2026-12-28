@@ -1,7 +1,9 @@
-# Added locations to path variable
-export PATH=$PATH:$HOME/.local/bin:$HOME/.cargo/bin
+# Keep PATH entries unique across nested shells.
+typeset -U path PATH
+path+=("$HOME/.local/bin" "$HOME/.cargo/bin")
+export PATH
 
 # NVM directory
-export NVM_DIR="$HOME/.nvm"
+export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
 
-export EDITOR=nano
+export EDITOR="${EDITOR:-nano}"
